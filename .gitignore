@@ -1,0 +1,24 @@
+.DS_Store
+Thumbs.db
+
+.env
+.env.*
+!.env.example
+
+*.log
+
+.vscode/
+.idea/
+
+node_modules/
+vendor/
+
+dist/
+build/
+coverage/
+
+__pycache__/
+*.py[cod]
+
+# Game server data (installs, saves, Wine prefixes)
+games/*/data/

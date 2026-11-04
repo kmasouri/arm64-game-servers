@@ -1,0 +1,23 @@
+# Enshrouded dedicated server
+# Start:  docker compose up -d     Logs: docker compose logs -f
+# Config: data/server/enshrouded_server.json is created on first start; edit it, then restart.
+services:
+  enshrouded:
+    build: ../../base
+    image: arm-game-base:latest
+    container_name: enshrouded
+    restart: unless-stopped
+    environment:
+      APP_ID: 2278520
+      SERVER_EXE: enshrouded_server.exe
+      RUNTIME: fex              # box64 | fex
+      UPDATE_ON_START: "true"
+    ports:
+      - "15637:15637/udp"
+      - "15638:15638/udp"
+    volumes:
+      - ./data:/data
+    stop_grace_period: 90s
+    # RK3588: CPUs 4-7 are the fast Cortex-A76 cores (0-3 are the slow A55s).
+    # Remove or adjust for other boards.
+    cpuset: "4-7"

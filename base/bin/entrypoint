@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Generic launcher: install/update a Steam app, prepare Wine, run the server,
+# and shut it down cleanly when the container stops.
+set -euo pipefail
+
+log() { echo "[$(date '+%F %T')] $*"; }
+die() { log "ERROR: $*"; exit 1; }
+
+# Start as root only to fix volume ownership, then drop to the steam user.
+if [[ $(id -u) == 0 ]]; then
+  chown steam:steam "$DATA_DIR"
+  exec setpriv --reuid=steam --regid=steam --init-groups env HOME=/home/steam "$0" "$@"
+fi
+
+: "${APP_ID:?APP_ID is required}"
+: "${SERVER_EXE:?SERVER_EXE is required (path relative to the install dir)}"
+SERVER_ARGS=${SERVER_ARGS:-}
+WINETRICKS=${WINETRICKS:-}
+SERVER_DIR=$DATA_DIR/server
+
+case $RUNTIME in
+  box64) WINE=wine-box64 WINESERVER=wineserver-box64 ;;
+  fex)   WINE=wine       WINESERVER=wineserver ;;
+  *)     die "RUNTIME must be box64 or fex, got '$RUNTIME'" ;;
+esac
+case $PLATFORM in
+  windows|linux) ;;
+  *) die "PLATFORM must be windows or linux, got '$PLATFORM'" ;;
+esac
+
+# Each runtime gets its own prefix; they are not interchangeable.
+export WINE WINESERVER WINEARCH=win64 WINEPREFIX=$DATA_DIR/prefix-$RUNTIME
+# Skip the Mono/Gecko install prompts; dedicated servers don't need them.
+export WINEDLLOVERRIDES=${WINEDLLOVERRIDES:-mscoree,mshtml=}
+
+# --- Install / update ---------------------------------------------------------
+if [[ $UPDATE_ON_START == true || ! -e $SERVER_DIR/$SERVER_EXE ]]; then
+  log "Installing/updating app $APP_ID ($PLATFORM build)"
+  platform_flag=()
+  [[ $PLATFORM == windows ]] && platform_flag=(+@sSteamCmdForcePlatformType windows)
+  # SteamCMD often fails on the first try ("Missing configuration") and can exit 0
+  # anyway, so judge success by the server exe actually being there.
+  for attempt in 1 2 3; do
+    steamcmd "${platform_flag[@]}" +force_install_dir "$SERVER_DIR" \
+      +login anonymous +app_update "$APP_ID" validate +quit || true
+    [[ -e $SERVER_DIR/$SERVER_EXE ]] && break
+    [[ $attempt == 3 ]] && die "SteamCMD failed to install $SERVER_EXE after 3 attempts"
+    log "Install incomplete, retrying ($attempt/3)"
+    sleep 5
+  done
+fi
+
+manifest=$SERVER_DIR/steamapps/appmanifest_$APP_ID.acf
+if [[ -f $manifest ]]; then
+  log "Build ID: $(awk -F'"' '/"buildid"/ {print $4; exit}' "$manifest")"
+fi
+
+# --- Wine prefix (first run only) ---------------------------------------------
+if [[ $PLATFORM == windows && ! -f $WINEPREFIX/.initialized ]]; then
+  log "Creating Wine prefix at $WINEPREFIX (runtime: $RUNTIME, slow the first time)"
+  "$WINE" wineboot --init
+  "$WINESERVER" -w
+  if [[ -n $WINETRICKS ]]; then
+    log "Installing winetricks verbs: $WINETRICKS"
+    # shellcheck disable=SC2086
+    xvfb-run -a winetricks -q $WINETRICKS
+  fi
+  touch "$WINEPREFIX/.initialized"
+fi
+
+# Optional per-game hook (mounted at /game by the game's compose file).
+if [[ -x /game/pre-start.sh ]]; then
+  log "Running game pre-start hook"
+  /game/pre-start.sh
+fi
+
+# --- Launch -------------------------------------------------------------------
+# SERVER_ARGS is parsed like a shell command line so quoted values with spaces work.
+eval "args=($SERVER_ARGS)"
+exe_path=$SERVER_DIR/$SERVER_EXE
+exe_name=$(basename "$SERVER_EXE")
+cd "$(dirname "$exe_path")"
+
+log "Starting $exe_name (platform: $PLATFORM, runtime: $RUNTIME)"
+if [[ $PLATFORM == windows ]]; then
+  "$WINE" "$exe_path" "${args[@]}" &
+else
+  box64 "$exe_path" "${args[@]}" &
+fi
+server_pid=$!
+stopping=false
+
+server_running() { pgrep -f -- "$exe_name" >/dev/null; }
+
+stop() {
+  stopping=true
+  log "Stop requested, asking the server to save and exit"
+  # Wine doesn't pass Docker's SIGTERM on to the Windows program, so send
+  # Ctrl+C (SIGINT) straight to the server process instead.
+  pkill -INT -f -- "$exe_name" || true
+  for ((i = 0; i < STOP_TIMEOUT; i++)); do
+    server_running || { log "Server exited cleanly"; return; }
+    sleep 1
+  done
+  log "Server still running after ${STOP_TIMEOUT}s, forcing it down"
+  if [[ $PLATFORM == windows ]]; then
+    "$WINESERVER" -k || true
+  else
+    pkill -KILL -f -- "$exe_name" || true
+  fi
+}
+trap stop TERM INT
+
+# `wait` returns early when a trap fires, so loop until the process is gone.
+while kill -0 "$server_pid" 2>/dev/null; do
+  wait "$server_pid" || true
+done
+# The launcher may exit before the real server process (e.g. via wineserver).
+while ! $stopping && server_running; do sleep 5; done
+
+if $stopping; then
+  exit 0
+fi
+log "Server exited on its own"
+exit 1

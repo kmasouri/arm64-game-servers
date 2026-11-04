@@ -1,0 +1,7 @@
+#!/bin/sh
+# steamcmd.sh runs "$DEBUGGER <32-bit steamcmd>", which lets box86 run the x86
+# binary while the script itself stays in native bash.
+# After self-updating, steamcmd.sh looks for a linuxarm64 build on aarch64 that
+# Valve doesn't ship yet, so force the x86 one.
+export STEAM_PLATFORM=linux32 DEBUGGER=box86
+exec /opt/steamcmd/steamcmd.sh "$@"
