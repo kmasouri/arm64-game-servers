@@ -2,7 +2,7 @@
 
 Run Windows-only Steam game servers on ARM64 boards (tested target: Turing Pi 2 + RK1) using Docker.
 
-> **Status:** Enshrouded runs, and a player has joined it from a PC. Speed tuning is in progress: see [docs/findings.md](docs/findings.md).
+> **Status:** Enshrouded runs with no slow server ticks (idle, kernel 6.18, `fex` runtime). Not yet measured with players connected: see [docs/findings.md](docs/findings.md).
 
 ## Quick start
 
@@ -12,7 +12,7 @@ docker compose up -d        # first run builds the base image and downloads the 
 docker compose logs -f      # wait for "HostOnline"
 ```
 
-Then join from Enshrouded at `<board-ip>:15637`. Server name, passwords and slots are in `games/enshrouded/data/server/enshrouded_server.json`, which is created on first start. Restart after editing it.
+Then join from Enshrouded at `<board-ip>:15637`. For players outside your network, forward **UDP 15637–15638** on the router to the board. Server name, passwords and slots are in `games/enshrouded/data/server/enshrouded_server.json`, which is created on first start. Restart after editing it.
 
 ## How it works
 
@@ -49,6 +49,18 @@ ARM board (Linux)
   - `box64`: Intel/AMD Wine, fully translated by box64. Slower, more proven.
   - `fex`: ARM-native Wine (Hangover) where FEX translates only the game's own code. Less tested.
 
+### fex vs box64: who translates what
+
+Wine doesn't emulate anything: it is a set of fake Windows system libraries. Only **Intel instructions** need translating, and which code is Intel depends on how Wine was built.
+
+```
+fex (Hangover)                         box64
+Game code (Intel)  → FEX translates    Game code (Intel)  → box64 translates
+Wine (ARM)         → runs directly     Wine (Intel)       → box64 translates too
+```
+
+**Hangover** is Wine built for ARM with FEX plugged in, using the same trick Windows on ARM laptops use (ARM64EC): translated game code calls the native ARM Wine directly. Every Windows call (network, file, thread sync) skips translation, which is why `fex` uses about half the CPU of `box64`.
+
 ## Layout
 
 ```
@@ -69,7 +81,7 @@ docs/
 | `APP_ID` | Steam app ID of the dedicated server | required |
 | `SERVER_EXE` | Server program, relative to the install folder | required |
 | `SERVER_ARGS` | Launch arguments (quotes allowed) | empty |
-| `RUNTIME` | `box64` or `fex` | `box64` |
+| `RUNTIME` | `box64` or `fex` (Enshrouded uses `fex`) | `box64` |
 | `PLATFORM` | `windows` (via Wine) or `linux` (x86-64 Linux server via box64) | `windows` |
 | `UPDATE_ON_START` | Check for updates on every start | `true` |
 | `WINETRICKS` | Extra Windows runtimes to install once, e.g. `vcrun2022` | empty |
@@ -79,18 +91,32 @@ Stopping the container sends the server Ctrl+C so it saves before it exits.
 
 ## Results
 
-| Game | Runtime | Works | Notes |
-|---|---|---|---|
-| Enshrouded | box64 (Wine 10.20) | ✅ | Slight hit delay. Server ticks ~27 ms; target <16 ms |
-| Enshrouded | fex (Hangover 11.16) | ✅ | ~24 ms ticks, less RAM |
-| Enshrouded | box64 + esync (Wine 9.22) | ✅ test only | **0 slow ticks**, half the CPU. Not yet the default |
+Kernel 6.18 (Armbian `current`), 2 minutes idle:
 
-Details and reasons: [docs/findings.md](docs/findings.md).
+| Game | Runtime | Works | Slow-tick warnings | CPU | RAM |
+|---|---|---|---|---|---|
+| Enshrouded | **fex (Hangover 11.16)**, the default | ✅ | **0** | ~45% | ~1 GB |
+| Enshrouded | box64 (Wine 10.20) + ntsync | ✅ | **0** | ~110% | ~1.5 GB |
+
+On the older 5.10 kernel, both runtimes logged 22–23 slow ticks in the same test (~27 ms per tick against a <16 ms target). Details and reasons: [docs/findings.md](docs/findings.md).
+
+## Versions
+
+Pinned as `ARG`s at the top of `base/Dockerfile`, as of November 2026:
+
+| Piece | Version | Used for | Latest? |
+|---|---|---|---|
+| [Hangover](https://github.com/AndreRH/hangover) (ARM Wine + FEX) | 11.16 | running the game (`fex`) | ✅ |
+| [Kron4ek Wine](https://github.com/Kron4ek/Wine-Builds) staging-tkg | 10.20 | running the game (`box64`) | ⚠️ pinned: Wine 11 crashes under box64 |
+| box64 | apt, built nightly | `box64` runtime | ✅ |
+| box86 | apt, built nightly | SteamCMD | ✅ |
+| Base image | Ubuntu 24.04 | container | Hangover also ships 26.04 builds; untested |
 
 ## Host requirements
 
 - ARM64 Linux with a **4K memory page size**. Check with `getconf PAGESIZE`; it should print `4096`.
 - 32-bit ARM support in the kernel (`CONFIG_COMPAT=y`), needed for box86 and SteamCMD
+- For `box64`: kernel 6.14+ with ntsync (`sudo modprobe ntsync`; `ls /dev/ntsync`). Enshrouded's compose file passes `/dev/ntsync` into the container. Without it, `box64` lags. `fex` doesn't use it.
 - Docker with Compose
 - 16 GB+ RAM recommended, and 10–30 GB of disk per game
 
