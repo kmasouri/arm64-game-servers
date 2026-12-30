@@ -7,8 +7,11 @@ Run dedicated game servers on ARM64 Linux with Docker.
 | Game | Tested hardware | Server configuration |
 |---|---|---|
 | Enshrouded | Turing Pi 2 with RK1 | [Docker Compose](games/enshrouded/compose.yml) |
+| Project Zomboid | Turing Pi 2 with RK1 | [Docker Compose](games/project-zomboid/compose.yml) |
 
 ## Quick start
+
+### Enshrouded
 
 ```sh
 cd games/enshrouded
@@ -16,9 +19,64 @@ docker compose up -d        # first run builds the base image and downloads the 
 docker compose logs -f      # wait for "HostOnline"
 ```
 
-Then join from Enshrouded at `<board-ip>:15637`. Server name, passwords and slots are in `games/enshrouded/data/server/enshrouded_server.json`, which is created on first start. Restart after editing it.
+Join at `<board-ip>:15637`. Server name, passwords and slots are in `data/server/enshrouded_server.json`, created on first start. Restart after editing it. For remote players, forward **UDP 15637–15638** to the board or use [playit.gg](#optional-playitgg-tunnel).
+
+### Project Zomboid
+
+```sh
+cd games/project-zomboid
+docker compose up -d --build
+docker compose logs -f project-zomboid  # wait for "*** SERVER STARTED ****"
+```
+
+The first start installs about 7 GB of server files and creates a password-protected world. Allow several minutes for startup. Once the server is ready, run `python3 smoke-test.py` on the board to check the Steam and RakNet ports. In **Join → Favorites**, enter the board's LAN IP, port **16261**, and the server password. Use your own player username and password.
+
+```sh
+grep '^Password=' data/Zomboid/Server/servertest.ini  # join password
+cat data/admin-password                              # initial admin password, keep private
+```
+
+Use `docker compose stop` to save and quit before editing `data/Zomboid/Server/servertest.ini`. Run `docker compose up -d` to start again. Back up `data/Zomboid/` for saves, settings and accounts. The server checks Steam's public branch on startup. You can set `UPDATE_ON_START=false` or change the Java heap limit (`MAX_HEAP=6g` by default) in `games/project-zomboid/.env`.
+
+For remote players, forward **UDP 16261–16262** to the board or use the tunnel below. See the [Project Zomboid dedicated server guide](https://pzwiki.net/wiki/Dedicated_server) for game settings.
+
+### Optional playit.gg tunnel
+
+Both games run without a tunnel by default. To share games without forwarding router ports, run one [Docker agent](https://playit.gg/account/setup/wizard/new-account/docker/docker-name) per host and create a tunnel for each game. Start the agent separately so restarting a game leaves the other tunnels up.
+
+1. On the node running the games, run `hostname -s` and use that name for the agent in playit's Docker wizard. Each node needs its own agent key.
+2. From the repository root, save **only the key value** from the wizard in `playit/secret.key` (no `SECRET_KEY=` prefix). Keep this file private and local to the node. Git ignores it.
+3. Start the shared agent and look for `playit connected` in the logs.
+
+```sh
+chmod 600 playit/secret.key
+docker compose -f playit/compose.yml up -d
+docker compose -f playit/compose.yml logs -f
+```
+
+The agent uses the host network. It can reach any port on the host, so only configure tunnels for the game ports you intend to share. Set a game password before creating a tunnel. In [playit.gg](https://playit.gg/), select the agent for that node and use **127.0.0.1** as the local IP.
+
+| Game | Tunnel | Local UDP ports |
+|---|---|---|
+| Enshrouded | Custom UDP, two consecutive ports | 15637–15638 |
+| Project Zomboid | Project Zomboid preset | 16261–16262 initially, then match the assigned pair |
+
+For **Project Zomboid**, [playit recommends matching the local and public ports](https://playit.gg/support/project-zomboid-linux/). For example, if assigned 10233 and 10234, set the tunnel's local starting port to 10233 and put these lines in `games/project-zomboid/.env`.
+
+```dotenv
+PZ_PORT=10233
+PZ_UDP_PORT=10234
+```
+
+Run `docker compose -f games/project-zomboid/compose.yml up -d` from the repository root to apply the ports. This restarts Zomboid and changes its LAN ports too. Share the public IP and first port with players. In Zomboid, uncheck **Use Steam Relay** for this tunnel.
+
+Disable an individual tunnel in the dashboard. To stop all tunnels on this node while keeping the games running, use `docker compose -f playit/compose.yml down`. After replacing a key, run `docker compose -f playit/compose.yml up -d --force-recreate`.
 
 ## How it works
+
+**Project Zomboid** ships a Linux server. Its image uses ARM64 DepotDownloader to fetch Steam app 380870. FEX runs the bundled x86-64 Java runtime and game libraries using an Ubuntu x86-64 filesystem included in the image. The FEX package requires an ARMv8.2 or newer CPU. [DepotDownloader](https://github.com/SteamRE/DepotDownloader) · [FEX](https://github.com/FEX-Emu/FEX)
+
+### Windows servers such as Enshrouded
 
 **The board:** a small computer with a phone-style chip (ARM). Normal gaming PCs use Intel/AMD chips (x86). The two speak different machine languages.
 
@@ -60,13 +118,15 @@ base/
   Dockerfile           Wine (x86 + Hangover), box64, box86, SteamCMD, winetricks
   bin/entrypoint       install/update → Wine setup → launch → clean stop
   bin/steamcmd         SteamCMD wrapper (box86)
+playit/                optional shared tunnel agent for this host
 games/
   enshrouded/          compose.yml for Enshrouded
+  project-zomboid/     Linux image, launcher and compose.yml for Project Zomboid
 docs/
   findings.md          what broke, what fixed it, measurements
 ```
 
-## Game settings (environment variables)
+## Base image settings (environment variables)
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -94,7 +154,7 @@ Details and reasons: [docs/findings.md](docs/findings.md).
 ## Host requirements
 
 - ARM64 Linux with a **4K memory page size**. Check with `getconf PAGESIZE`; it should print `4096`.
-- 32-bit ARM support in the kernel (`CONFIG_COMPAT=y`), needed for box86 and SteamCMD
+- For Enshrouded, 32-bit ARM support in the kernel (`CONFIG_COMPAT=y`) for box86 and SteamCMD
 - Docker with Compose
 - 16 GB+ RAM recommended, and 10–30 GB of disk per game
 

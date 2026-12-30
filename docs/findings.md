@@ -1,5 +1,23 @@
 # Findings
 
+## Project Zomboid on RK1
+
+Tested the public Steam branch of the Linux dedicated server (app 380870, version 42.23.0) on the ARM64 RK1 with kernel 6.18.60. The bundled Java 25 runtime and game libraries are x86-64. The initial tests used box64 with Serial GC and tier 1 compilation.
+
+SteamCMD 1797911874 under box86 0.3.9 failed to load `steamclient.so` twice because of a missing `pthread_mutex_clocklock` symbol. The Project Zomboid image uses native ARM64 DepotDownloader 3.4.0 instead. The initial download transferred about 2.1 GB and expanded to 7.2 GB. The existing Enshrouded image still uses SteamCMD.
+
+With the files installed, the first startup took about 3 minutes 43 seconds. The game logged some vanilla script and map errors during loading, then reported `SERVER STARTED`. A Steam query returned the server name and version on UDP 16261, and a RakNet ping received a matching pong on UDP 16262. The console reported zero players. On Docker stop, the launcher sent `quit`, the server saved the world and the container exited with code 0.
+
+After container recreation with `PZ_PORT=10233` and `PZ_UDP_PORT=10234`, the server loaded the saved world dictionary and both checks passed on the new ports. Both starts logged a SteamNetworkingUtils004 initialization warning just before reporting Steam enabled. Run `python3 smoke-test.py` from `games/project-zomboid/` after startup to repeat both local network checks.
+
+Box64 later crashed with `SIGILL` in compiled Java code during startup and when a player loaded the world. The image now uses Linux FEX 2612.1 with an Ubuntu 26.04 x86-64 filesystem. The launcher keeps Serial GC and tier 1 compilation to isolate the runtime change.
+
+The FEX image loaded a copy of the world, answered both UDP checks and saved cleanly on shutdown. The live server then loaded the original world and answered the Steam query on UDP 22344 and the direct RakNet ping on UDP 22345 through playit.
+
+A player subsequently joined the live FEX server through the direct UDP connection and finished loading into the world. The short session completed without a server restart.
+
+## Enshrouded on RK1
+
 Notes from getting Enshrouded running on a Turing Pi 2 RK1 (RK3588, 32 GB RAM, Ubuntu 22.04, kernel 5.10 Rockchip BSP), November 2026.
 
 ## What broke and what fixed it

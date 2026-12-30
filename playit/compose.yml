@@ -1,0 +1,14 @@
+# One agent per Docker host. Each tunnel targets a game port on 127.0.0.1.
+services:
+  playit:
+    image: ghcr.io/playit-cloud/playit-agent:2.1
+    network_mode: host
+    restart: unless-stopped
+    # Read the key directly so it stays out of the container's environment and argv.
+    entrypoint: ["playitd", "--platform-docker", "--secret-path", "/run/secrets/playit_key"]
+    secrets:
+      - playit_key
+
+secrets:
+  playit_key:
+    file: ./secret.key
