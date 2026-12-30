@@ -1,0 +1,16 @@
+services:
+  project-zomboid:
+    build: .
+    restart: unless-stopped
+    environment:
+      UPDATE_ON_START: "${UPDATE_ON_START:-true}"
+      MAX_HEAP: "${MAX_HEAP:-6g}"
+      PZ_PORT: "${PZ_PORT:-16261}"
+      PZ_UDP_PORT: "${PZ_UDP_PORT:-16262}"
+    ports:
+      - "${PZ_PORT:-16261}:${PZ_PORT:-16261}/udp"
+      - "${PZ_UDP_PORT:-16262}:${PZ_UDP_PORT:-16262}/udp"
+    volumes:
+      - ./data:/data
+    # During startup the console only reads "quit" once the world has loaded.
+    stop_grace_period: 6m

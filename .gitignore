@@ -22,3 +22,6 @@ __pycache__/
 
 # Game server data (installs, saves, Wine prefixes)
 games/*/data/
+
+# Per-host playit.gg agent key
+/playit/secret.key
