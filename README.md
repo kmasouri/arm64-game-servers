@@ -1,8 +1,12 @@
-# misty-river-286
+# ARM64 Game Servers
 
-Run Windows-only Steam game servers on ARM64 boards (tested target: Turing Pi 2 + RK1) using Docker.
+Run dedicated game servers on ARM64 Linux with Docker.
 
-> **Status:** Enshrouded runs, and a player has joined it from a PC. Speed tuning is in progress: see [docs/findings.md](docs/findings.md).
+## Supported games
+
+| Game | Tested hardware | Server configuration |
+|---|---|---|
+| Enshrouded | Turing Pi 2 with RK1 | [Docker Compose](games/enshrouded/compose.yml) |
 
 ## Quick start
 
