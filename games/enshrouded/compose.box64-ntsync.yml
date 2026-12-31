@@ -1,0 +1,6 @@
+services:
+  enshrouded:
+    environment:
+      RUNTIME: box64
+    devices:
+      - /dev/ntsync:/dev/ntsync

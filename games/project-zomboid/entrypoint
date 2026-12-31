@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( EUID == 0 )); then
+  chown steam:steam /data
+  exec setpriv --reuid=steam --regid=steam --init-groups env HOME=/home/steam "$0"
+fi
+
+umask 077
+mkdir -p /data/server /data/Zomboid/Server "$HOME/.steam/sdk64"
+cd /data/server
+if [[ ${UPDATE_ON_START:-true} == true || ! -f .installed ]]; then
+  echo "Installing/updating Project Zomboid (Steam app 380870)"
+  /opt/depot/DepotDownloader -app 380870 -os linux -dir "$PWD" \
+    | grep -Ev '^(Pre-allocating | *[0-9]+\.[0-9]+% )'
+  touch .installed
+fi
+chmod +x jre64/bin/java jre64/lib/jspawnhelper
+ln -sf "$PWD/linux64/steamclient.so" "$HOME/.steam/sdk64/steamclient.so"
+
+# Seed private defaults once. The game fills in the other settings on startup.
+config=/data/Zomboid/Server/servertest.ini
+if [[ ! -e $config ]]; then
+  printf 'Public=false\nUPnP=false\nPassword=%s\n' "$(cat /proc/sys/kernel/random/uuid)" >"$config"
+fi
+
+# Answer both first-run prompts through stdin, keeping the password out of argv.
+# The same console lets Docker ask the server to save and quit on stop.
+fifo=/tmp/zomboid-console
+rm -f "$fifo"
+mkfifo "$fifo"
+exec 3<>"$fifo"
+db=/data/Zomboid/db/servertest.db
+has_admin=0
+if [[ -s $db ]]; then
+  has_admin=$(sqlite3 -readonly "$db" "SELECT EXISTS(SELECT 1 FROM whitelist WHERE username='admin')")
+fi
+if [[ $has_admin == 0 ]]; then
+  if [[ ! -s /data/admin-password ]]; then
+    cat /proc/sys/kernel/random/uuid >/data/admin-password
+  fi
+  admin_password=$(cat /data/admin-password)
+  printf '%s\n' "$admin_password" "$admin_password" >&3
+  unset admin_password
+fi
+
+# Keep the JVM's existing garbage collector and compilation settings for the FEX switch.
+# FEX_ENV sets the search path inside the guest without changing the ARM loader's path.
+export FEX_ENV="LD_LIBRARY_PATH=$PWD/linux64:$PWD:$PWD/jre64/lib"
+FEX ./jre64/bin/java -Xms1g "-Xmx${MAX_HEAP:-6g}" \
+  -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-OmitStackTraceInFastThrow -XX:-CreateCoredumpOnCrash \
+  -Djava.awt.headless=true -Dzomboid.steam=1 -Dzomboid.znetlog=1 \
+  -Djava.library.path=linux64/ -Djava.security.egd=file:/dev/urandom \
+  -cp java/:java/projectzomboid.jar zombie.network.GameServer \
+  -cachedir=/data/Zomboid -port "${PZ_PORT:-16261}" -udpport "${PZ_UDP_PORT:-16262}" <&3 3>&- &
+pid=$!
+stop() {
+  echo "Asking Project Zomboid to save and quit"
+  echo quit >&3
+  wait "$pid"
+  exit $?
+}
+trap stop TERM INT
+wait "$pid"

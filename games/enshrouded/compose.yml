@@ -17,10 +17,6 @@ services:
       - "15638:15638/udp"
     volumes:
       - ./data:/data
-    # In-kernel Windows sync (kernel 6.14+, `modprobe ntsync`). The box64 Wine uses it
-    # automatically when the device exists; the fex (Hangover) build has no ntsync support.
-    devices:
-      - /dev/ntsync:/dev/ntsync
     stop_grace_period: 90s
     # RK3588: CPUs 4-7 are the fast Cortex-A76 cores (0-3 are the slow A55s).
     # Remove or adjust for other boards.

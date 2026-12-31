@@ -7,8 +7,11 @@ Run dedicated game servers on ARM64 Linux with Docker.
 | Game | Tested hardware | Server configuration |
 |---|---|---|
 | Enshrouded | Turing Pi 2 with RK1 | [Docker Compose](games/enshrouded/compose.yml) |
+| Project Zomboid | Turing Pi 2 with RK1 | [Docker Compose](games/project-zomboid/compose.yml) |
 
 ## Quick start
+
+### Enshrouded
 
 ```sh
 cd games/enshrouded
@@ -16,9 +19,52 @@ docker compose up -d        # first run builds the base image and downloads the 
 docker compose logs -f      # wait for "HostOnline"
 ```
 
-Then join from Enshrouded at `<board-ip>:15637`. For players outside your network, forward **UDP 15637–15638** on the router to the board. Server name, passwords and slots are in `games/enshrouded/data/server/enshrouded_server.json`, which is created on first start. Restart after editing it.
+Join at `<board-ip>:15637`. Server name, passwords and slots are in `data/server/enshrouded_server.json`, created on first start. Restart after editing it. For remote players, forward **UDP 15637–15638** to the board or use [playit.gg](#optional-playitgg-tunnel).
+
+### Project Zomboid
+
+```sh
+cd games/project-zomboid
+docker compose up -d --build
+docker compose logs -f project-zomboid  # wait for "*** SERVER STARTED ****"
+```
+
+The first start installs about 7 GB of server files and creates a password-protected world. Allow several minutes for startup. Once the server is ready, run `python3 smoke-test.py` on the board to check the Steam and RakNet ports. In **Join → Favorites**, enter the board's LAN IP, port **16261**, and the server password. Use your own player username and password.
+
+```sh
+grep '^Password=' data/Zomboid/Server/servertest.ini  # join password
+cat data/admin-password                              # initial admin password, keep private
+```
+
+Use `docker compose stop` to save and quit before editing `data/Zomboid/Server/servertest.ini`. Run `docker compose up -d` to start again. Back up `data/Zomboid/` for saves, settings and accounts. The server checks Steam's public branch on startup. You can set `UPDATE_ON_START=false` or change the Java heap limit (`MAX_HEAP=6g` by default) in `games/project-zomboid/.env`.
+
+For remote players, forward **UDP 16261–16262** to the board or use the tunnel below. See the [Project Zomboid dedicated server guide](https://pzwiki.net/wiki/Dedicated_server) for game settings.
+
+### Optional playit.gg tunnel
+
+Run one shared playit.gg agent on the node hosting the games. The deployment lives under `services/playit/` in [turingpi-homelab](https://github.com/kmasouri/turingpi-homelab).
+
+Set a game password before creating a tunnel. In the playit dashboard, select the agent for that node and use **127.0.0.1** as the local IP.
+
+| Game | Tunnel | Local UDP ports |
+|---|---|---|
+| Enshrouded | Custom UDP, two consecutive ports | 15637–15638 |
+| Project Zomboid | Project Zomboid preset | 16261–16262 initially, then match the assigned pair |
+
+For **Project Zomboid**, [playit recommends matching the local and public ports](https://playit.gg/support/project-zomboid-linux/). For example, if assigned 10233 and 10234, set the tunnel's local starting port to 10233 and put these lines in `games/project-zomboid/.env`.
+
+```dotenv
+PZ_PORT=10233
+PZ_UDP_PORT=10234
+```
+
+Run `docker compose -f games/project-zomboid/compose.yml up -d` from the repository root to apply the ports. This restarts Zomboid and changes its LAN ports too. Share the public IP and first port with players. In Zomboid, uncheck **Use Steam Relay** for this tunnel.
 
 ## How it works
+
+**Project Zomboid** ships a Linux server. Its image uses ARM64 DepotDownloader to fetch Steam app 380870. FEX runs the bundled x86-64 Java runtime and game libraries using an Ubuntu x86-64 filesystem included in the image. The FEX package requires an ARMv8.2 or newer CPU. [DepotDownloader](https://github.com/SteamRE/DepotDownloader) · [FEX](https://github.com/FEX-Emu/FEX)
+
+### Windows servers such as Enshrouded
 
 **The board:** a small computer with a phone-style chip (ARM). Normal gaming PCs use Intel/AMD chips (x86). The two speak different machine languages.
 
@@ -53,7 +99,7 @@ ARM board (Linux)
   - `box64`: Intel/AMD Wine, fully translated by box64. Slower, more proven.
   - `fex`: ARM-native Wine (Hangover) where FEX translates only the game's own code. Less tested.
 
-### fex vs box64: who translates what
+### How the Enshrouded runtimes differ
 
 Wine doesn't emulate anything: it is a set of fake Windows system libraries. Only **Intel instructions** need translating, and which code is Intel depends on how Wine was built.
 
@@ -74,18 +120,19 @@ base/
   bin/steamcmd         SteamCMD wrapper (box86)
 games/
   enshrouded/          compose.yml for Enshrouded
+  project-zomboid/     Linux image, launcher and compose.yml for Project Zomboid
 docs/
   findings.md          what broke, what fixed it, measurements
 ```
 
-## Game settings (environment variables)
+## Base image settings (environment variables)
 
 | Variable | Meaning | Default |
 |---|---|---|
 | `APP_ID` | Steam app ID of the dedicated server | required |
 | `SERVER_EXE` | Server program, relative to the install folder | required |
 | `SERVER_ARGS` | Launch arguments (quotes allowed) | empty |
-| `RUNTIME` | `box64` or `fex` (Enshrouded uses `fex`) | `box64` |
+| `RUNTIME` | `box64` or `fex` | `box64` |
 | `PLATFORM` | `windows` (via Wine) or `linux` (x86-64 Linux server via box64) | `windows` |
 | `UPDATE_ON_START` | Check for updates on every start | `true` |
 | `WINETRICKS` | Extra Windows runtimes to install once, e.g. `vcrun2022` | empty |
@@ -95,7 +142,7 @@ Stopping the container sends the server Ctrl+C so it saves before it exits.
 
 ## Results
 
-Kernel 6.18 (Armbian `current`), 2 minutes idle:
+Kernel 6.18 (Armbian `current`), two minutes idle. These measurements cover Enshrouded on the RK1.
 
 | Game | Runtime | Works | Slow-tick warnings | CPU | RAM |
 |---|---|---|---|---|---|
@@ -104,23 +151,22 @@ Kernel 6.18 (Armbian `current`), 2 minutes idle:
 
 On the older 5.10 kernel, both runtimes logged 22–23 slow ticks in the same test (~27 ms per tick against a <16 ms target). Details and reasons: [docs/findings.md](docs/findings.md).
 
-## Versions
+### Optional ntsync for Enshrouded
 
-Pinned as `ARG`s at the top of `base/Dockerfile`, as of November 2026:
+Enshrouded defaults to Hangover FEX. To run the box64 configuration tested above, use a Linux 6.14+ kernel with ntsync support and start with the override from `games/enshrouded/`.
 
-| Piece | Version | Used for | Latest? |
-|---|---|---|---|
-| [Hangover](https://github.com/AndreRH/hangover) (ARM Wine + FEX) | 11.16 | running the game (`fex`) | ✅ |
-| [Kron4ek Wine](https://github.com/Kron4ek/Wine-Builds) staging-tkg | 10.20 | running the game (`box64`) | ⚠️ pinned: Wine 11 crashes under box64 |
-| box64 | apt, built nightly | `box64` runtime | ✅ |
-| box86 | apt, built nightly | SteamCMD | ✅ |
-| Base image | Ubuntu 24.04 | container | Hangover also ships 26.04 builds; untested |
+```sh
+sudo modprobe ntsync
+test -c /dev/ntsync
+docker compose -f compose.yml -f compose.box64-ntsync.yml up -d
+```
+
+Use the same two Compose files for subsequent updates or restarts. To return to Hangover FEX, run `docker compose up -d` with the base file alone.
 
 ## Host requirements
 
 - ARM64 Linux with a **4K memory page size**. Check with `getconf PAGESIZE`; it should print `4096`.
-- 32-bit ARM support in the kernel (`CONFIG_COMPAT=y`), needed for box86 and SteamCMD
-- For `box64`: kernel 6.14+ with ntsync (`sudo modprobe ntsync`; `ls /dev/ntsync`). Enshrouded's compose file passes `/dev/ntsync` into the container. Without it, `box64` lags. `fex` doesn't use it.
+- For Enshrouded, 32-bit ARM support in the kernel (`CONFIG_COMPAT=y`) for box86 and SteamCMD
 - Docker with Compose
 - 16 GB+ RAM recommended, and 10–30 GB of disk per game
 
