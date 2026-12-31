@@ -42,19 +42,9 @@ For remote players, forward **UDP 16261–16262** to the board or use the tunnel
 
 ### Optional playit.gg tunnel
 
-Both games run without a tunnel by default. To share games without forwarding router ports, run one [Docker agent](https://playit.gg/account/setup/wizard/new-account/docker/docker-name) per host and create a tunnel for each game. Start the agent separately so restarting a game leaves the other tunnels up.
+Run one shared playit.gg agent on the node hosting the games. The deployment lives under `services/playit/` in [turingpi-homelab](https://github.com/kmasouri/turingpi-homelab).
 
-1. On the node running the games, run `hostname -s` and use that name for the agent in playit's Docker wizard. Each node needs its own agent key.
-2. From the repository root, save **only the key value** from the wizard in `playit/secret.key` (no `SECRET_KEY=` prefix). Keep this file private and local to the node. Git ignores it.
-3. Start the shared agent and look for `playit connected` in the logs.
-
-```sh
-chmod 600 playit/secret.key
-docker compose -f playit/compose.yml up -d
-docker compose -f playit/compose.yml logs -f
-```
-
-The agent uses the host network. It can reach any port on the host, so only configure tunnels for the game ports you intend to share. Set a game password before creating a tunnel. In [playit.gg](https://playit.gg/), select the agent for that node and use **127.0.0.1** as the local IP.
+Set a game password before creating a tunnel. In the playit dashboard, select the agent for that node and use **127.0.0.1** as the local IP.
 
 | Game | Tunnel | Local UDP ports |
 |---|---|---|
@@ -69,8 +59,6 @@ PZ_UDP_PORT=10234
 ```
 
 Run `docker compose -f games/project-zomboid/compose.yml up -d` from the repository root to apply the ports. This restarts Zomboid and changes its LAN ports too. Share the public IP and first port with players. In Zomboid, uncheck **Use Steam Relay** for this tunnel.
-
-Disable an individual tunnel in the dashboard. To stop all tunnels on this node while keeping the games running, use `docker compose -f playit/compose.yml down`. After replacing a key, run `docker compose -f playit/compose.yml up -d --force-recreate`.
 
 ## How it works
 
@@ -118,7 +106,6 @@ base/
   Dockerfile           Wine (x86 + Hangover), box64, box86, SteamCMD, winetricks
   bin/entrypoint       install/update → Wine setup → launch → clean stop
   bin/steamcmd         SteamCMD wrapper (box86)
-playit/                optional shared tunnel agent for this host
 games/
   enshrouded/          compose.yml for Enshrouded
   project-zomboid/     Linux image, launcher and compose.yml for Project Zomboid
