@@ -101,7 +101,7 @@ ARM board (Linux)
 
 ### How the Enshrouded runtimes differ
 
-Wine doesn't emulate anything: it is a set of fake Windows system libraries. Only **Intel instructions** need translating, and which code is Intel depends on how Wine was built.
+Wine implements Windows APIs. The Wine build determines which code needs x86-64 translation.
 
 ```
 fex (Hangover)                         box64
@@ -109,7 +109,7 @@ Game code (Intel)  → FEX translates    Game code (Intel)  → box64 translates
 Wine (ARM)         → runs directly     Wine (Intel)       → box64 translates too
 ```
 
-**Hangover** is Wine built for ARM with FEX plugged in, using the same trick Windows on ARM laptops use (ARM64EC): translated game code calls the native ARM Wine directly. Every Windows call (network, file, thread sync) skips translation, which is why `fex` uses about half the CPU of `box64`.
+**Hangover** runs Wine natively on ARM and uses FEX for the game’s x86-64 code. The Enshrouded idle test below measured roughly half the CPU usage with Hangover FEX.
 
 ## Layout
 
