@@ -76,6 +76,22 @@ esync was never in official Wine. It was an add-on patch carried by Wine-Staging
 | wineserver handoffs/sec | ~2,700 | — | **~194** |
 | RAM | 1.4 GB | 0.96 GB | 1.5 GB |
 
+### After the kernel upgrade (Armbian, kernel 6.18 `current`)
+
+Reinstalled with Armbian 26.11 (Ubuntu 26.04 base) and kernel 6.18.60 with `CONFIG_NTSYNC=m`. `/dev/ntsync` was passed into the container for the comparison. The Compose override now mounts it for the box64 run. Same test: 2 minutes idle, nobody playing.
+
+| | fex / Hangover 11.16 | box64 / Wine 10.20 + ntsync |
+|---|---|---|
+| Uses ntsync | ❌ build has no ntsync support | ✅ ~100 ntsync handles in the game, ~1,000 in wineserver |
+| Slow-tick warnings in 2 min (idle) | **0** | **0** |
+| Container CPU | **~48%** | ~110% |
+| RAM | **1.06 GB** | 1.46 GB |
+
+- **The new kernel fixed fex on its own.** It went from 23 warnings to 0 without ntsync. The cause isn't proven; the likely candidates are the mainline scheduler and pipe/futex paths replacing the 5.10 BSP kernel.
+- **ntsync works under box64:** box64 passes the ioctls straight through. It brings box64 to 0 warnings too, but box64 still costs about twice the CPU.
+- **Decision:** keep `RUNTIME: fex`. The esync pin (Wine 9.22) is no longer needed.
+- Not tested yet: with players connected.
+
 ## Why SteamCMD needs box86 (the 32-bit part)
 
 - **SteamCMD is the only 32-bit program here.** Valve never made it 64-bit. It runs for a minute or two to download or update, then exits. Wine, box64 and the game server are all 64-bit.
@@ -88,5 +104,6 @@ esync was never in official Wine. It was an add-on patch carried by Wine-Staging
 
 - All versions are pinned as `ARG`s at the top of `base/Dockerfile`. When something breaks, bump or roll back one at a time.
 - The entrypoint logs the Steam **build ID** on every start, so a breaking game update can be matched to a build.
-- Pinning to Wine 9.22 for esync means no new Wine fixes. If a future game needs newer Wine, the options are a newer kernel (ntsync) or accepting the lag.
-- **Long-term path:** a kernel with ntsync, then current Wine with no esync pin. Armbian's `current` (6.18) and `edge` kernels for the RK1 build ntsync as a module (`CONFIG_NTSYNC=m`). Their `vendor` 6.1 kernel doesn't include it.
+- ~~Pinning to Wine 9.22 for esync~~: no longer needed on kernel 6.18. esync remains the fallback for old kernels only.
+- **Done (November 2026):** moved to Armbian's `current` 6.18 kernel, which builds ntsync as a module (`CONFIG_NTSYNC=m`). Their `vendor` 6.1 kernel doesn't include it. Load it at boot with `echo ntsync | sudo tee /etc/modules-load.d/ntsync.conf`.
+- The box64 Wine stays at 10.20 because Wine 11 crashes under box64. Hangover (11.16) builds don't include ntsync, so `fex` doesn't use it.

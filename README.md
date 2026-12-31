@@ -99,6 +99,18 @@ ARM board (Linux)
   - `box64`: Intel/AMD Wine, fully translated by box64. Slower, more proven.
   - `fex`: ARM-native Wine (Hangover) where FEX translates only the game's own code. Less tested.
 
+### How the Enshrouded runtimes differ
+
+Wine implements Windows APIs. The Wine build determines which code needs x86-64 translation.
+
+```
+fex (Hangover)                         box64
+Game code (Intel)  → FEX translates    Game code (Intel)  → box64 translates
+Wine (ARM)         → runs directly     Wine (Intel)       → box64 translates too
+```
+
+**Hangover** runs Wine natively on ARM and uses FEX for the game’s x86-64 code. The Enshrouded idle test below measured roughly half the CPU usage with Hangover FEX.
+
 ## Layout
 
 ```
@@ -130,13 +142,26 @@ Stopping the container sends the server Ctrl+C so it saves before it exits.
 
 ## Results
 
-| Game | Runtime | Works | Notes |
-|---|---|---|---|
-| Enshrouded | box64 (Wine 10.20) | ✅ | Slight hit delay. Server ticks ~27 ms; target <16 ms |
-| Enshrouded | fex (Hangover 11.16) | ✅ | ~24 ms ticks, less RAM |
-| Enshrouded | box64 + esync (Wine 9.22) | ✅ test only | **0 slow ticks**, half the CPU. Not yet the default |
+Kernel 6.18 (Armbian `current`), two minutes idle. These measurements cover Enshrouded on the RK1.
 
-Details and reasons: [docs/findings.md](docs/findings.md).
+| Game | Runtime | Works | Slow-tick warnings | CPU | RAM |
+|---|---|---|---|---|---|
+| Enshrouded | **fex (Hangover 11.16)**, the default | ✅ | **0** | ~45% | ~1 GB |
+| Enshrouded | box64 (Wine 10.20) + ntsync | ✅ | **0** | ~110% | ~1.5 GB |
+
+On the older 5.10 kernel, both runtimes logged 22–23 slow ticks in the same test (~27 ms per tick against a <16 ms target). Details and reasons: [docs/findings.md](docs/findings.md).
+
+### Optional ntsync for Enshrouded
+
+Enshrouded defaults to Hangover FEX. To run the box64 configuration tested above, use a Linux 6.14+ kernel with ntsync support and start with the override from `games/enshrouded/`.
+
+```sh
+sudo modprobe ntsync
+test -c /dev/ntsync
+docker compose -f compose.yml -f compose.box64-ntsync.yml up -d
+```
+
+Use the same two Compose files for subsequent updates or restarts. To return to Hangover FEX, run `docker compose up -d` with the base file alone.
 
 ## Host requirements
 
