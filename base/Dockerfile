@@ -70,11 +70,13 @@ RUN userdel -r ubuntu 2>/dev/null; \
 
 COPY --chmod=755 bin/ /usr/local/bin/
 
-# Install SteamCMD and let it self-update once, so a broken box64 setup fails the build.
+# Warm up SteamCMD on ARM boards with 32-bit support. Hosted builders can defer it to first launch.
+ARG STEAMCMD_WARMUP=true
 USER steam
 RUN curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz \
       | tar -xz -C /opt/steamcmd \
- && steamcmd +quit
+ && test -x /opt/steamcmd/linux32/steamcmd \
+ && if [ "$STEAMCMD_WARMUP" = true ]; then steamcmd +quit; fi
 USER root
 
 ENV DATA_DIR=/data \
