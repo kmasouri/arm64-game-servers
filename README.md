@@ -9,6 +9,17 @@ Run dedicated game servers on ARM64 Linux with Docker.
 | Enshrouded | Turing Pi 2 with RK1 | [Docker Compose](games/enshrouded/compose.yml) |
 | Project Zomboid | Turing Pi 2 with RK1 | [Docker Compose](games/project-zomboid/compose.yml) |
 
+## Published Docker images
+
+The [publish workflow](.github/workflows/publish.yaml) builds ARM64 images on pull requests and publishes them to GHCR when a GitHub release is published.
+
+| Image | Used by |
+|---|---|
+| `ghcr.io/kmasouri/arm64-game-servers/project-zomboid` | Project Zomboid |
+| `ghcr.io/kmasouri/arm64-game-servers/steam-base` | Enshrouded and compatible Steam dedicated servers |
+
+Use a release tag to pin a version. Stable releases also update `latest`. Steam downloads the game files into the server's data directory at startup. The images contain the runtime and launch scripts. The published Steam base runs SteamCMD’s self-update on first launch, on an ARM64 host that supports 32-bit ARM programs. Swarm deployment files for the Turing Pi live in [turingpi-homelab](https://github.com/kmasouri/turingpi-homelab). New GHCR packages start private. Make them public for anonymous pulls or authenticate before deploying.
+
 ## Quick start
 
 ### Enshrouded
